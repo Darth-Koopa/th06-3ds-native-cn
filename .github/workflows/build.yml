@@ -27,6 +27,13 @@ jobs:
       - name: Check out project
         uses: actions/checkout@v4
 
+      - name: Build picaGL
+        run: |
+          git clone --depth 1 https://github.com/shidemuri/picaGL.git "$RUNNER_TEMP/picaGL"
+          cd "$RUNNER_TEMP/picaGL"
+          mkdir clean
+          make install
+
       - name: Build SDL2 dependencies
         run: |
           set -eu
@@ -34,17 +41,30 @@ jobs:
             repo="$1"
             name="$2"
             branch="$3"
-            git clone --depth 1 --branch "$branch" "$repo" "$RUNNER_TEMP/$name"
+            shift 3
+            git clone --recursive --depth 1 --branch "$branch" "$repo" "$RUNNER_TEMP/$name"
             cmake -S "$RUNNER_TEMP/$name" -B "$RUNNER_TEMP/$name/build" \
               -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/3DS.cmake" \
-              -DCMAKE_BUILD_TYPE=Release
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX="$DEVKITPRO/portlibs/3ds" \
+              -DBUILD_SHARED_LIBS=OFF \
+              "$@"
             cmake --build "$RUNNER_TEMP/$name/build" --parallel 2
             cmake --install "$RUNNER_TEMP/$name/build"
           }
 
           build_and_install https://github.com/libsdl-org/SDL.git SDL SDL2
-          build_and_install https://github.com/libsdl-org/SDL_image.git SDL_image SDL2
-          build_and_install https://github.com/libsdl-org/SDL_ttf.git SDL_ttf SDL2
+          build_and_install https://github.com/libsdl-org/SDL_image.git SDL_image SDL2 \
+            -DSDL2IMAGE_SAMPLES=OFF \
+            -DSDL2IMAGE_VENDORED=ON \
+            -DSDL2IMAGE_AVIF=OFF \
+            -DSDL2IMAGE_JXL=OFF \
+            -DSDL2IMAGE_TIF=OFF \
+            -DSDL2IMAGE_WEBP=OFF
+          build_and_install https://github.com/libsdl-org/SDL_ttf.git SDL_ttf SDL2 \
+            -DSDL2TTF_VENDORED=ON \
+            -DSDL2TTF_SAMPLES=OFF \
+            -DSDL2TTF_HARFBUZZ=OFF
 
       - name: Build OpenDSP
         run: |
