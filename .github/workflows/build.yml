@@ -16,7 +16,7 @@ jobs:
       - name: Install build tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends cmake git make
+          apt-get install -y --no-install-recommends cmake curl git make unzip
 
       - name: Set devkitPro environment
         run: |
@@ -26,6 +26,17 @@ jobs:
 
       - name: Check out project
         uses: actions/checkout@v4
+
+      - name: Install makerom
+        run: |
+          set -eu
+          mkdir -p "$DEVKITPRO/tools/bin" "$RUNNER_TEMP/makerom"
+          curl --fail --location --retry 3 \
+            https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.18.4/makerom-v0.18.4-ubuntu_x86_64.zip \
+            --output "$RUNNER_TEMP/makerom.zip"
+          unzip -oq "$RUNNER_TEMP/makerom.zip" -d "$RUNNER_TEMP/makerom"
+          install -m 0755 "$RUNNER_TEMP/makerom/makerom" "$DEVKITPRO/tools/bin/makerom"
+          test -x "$DEVKITPRO/tools/bin/makerom"
 
       - name: Build picaGL
         run: |
