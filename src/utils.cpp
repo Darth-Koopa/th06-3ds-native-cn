@@ -4,10 +4,10 @@
 #endif
 
 #ifdef _3DS_DEBUG
-#include <SDL2/SDL_Log.h>
+#include <SDL2/SDL_log.h>
 #endif
 
-#include <SDL2/SDL_Log.h>
+#include <SDL2/SDL_log.h>
 
 #include "ZunMath.hpp"
 #include "i18n.hpp"
