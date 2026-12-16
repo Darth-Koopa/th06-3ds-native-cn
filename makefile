@@ -173,13 +173,13 @@ endif
 
 #---------------------------------------------------------------------------------
 all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES)
-	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/makefile
 
 $(BUILD):
 	@mkdir -p $@
 
 cia: $(BUILD)
-	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile cia
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/makefile cia
 
 
 ifneq ($(GFXBUILD),$(BUILD))
