@@ -4,7 +4,7 @@
 #include "inttypes.hpp"
 #include <cmath>
 #include <cstring>
-#include <Citro3d.h>
+#include <citro3d.h>
 
 // Ya not really sure where to put this
 #define SLIDER_FACTOR 5.0f
