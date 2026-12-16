@@ -1,0 +1,66 @@
+name: Build Nintendo 3DS packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitarm:latest
+
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake git make
+
+      - name: Set devkitPro environment
+        run: |
+          echo "DEVKITPRO=/opt/devkitpro" >> "$GITHUB_ENV"
+          echo "DEVKITARM=/opt/devkitpro/devkitARM" >> "$GITHUB_ENV"
+          echo "PATH=/opt/devkitpro/tools/bin:/opt/devkitpro/devkitARM/bin:$PATH" >> "$GITHUB_ENV"
+
+      - name: Check out project
+        uses: actions/checkout@v4
+
+      - name: Build SDL2 dependencies
+        run: |
+          set -eu
+          build_and_install() {
+            repo="$1"
+            name="$2"
+            branch="$3"
+            git clone --depth 1 --branch "$branch" "$repo" "$RUNNER_TEMP/$name"
+            cmake -S "$RUNNER_TEMP/$name" -B "$RUNNER_TEMP/$name/build" \
+              -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/3DS.cmake" \
+              -DCMAKE_BUILD_TYPE=Release
+            cmake --build "$RUNNER_TEMP/$name/build" --parallel 2
+            cmake --install "$RUNNER_TEMP/$name/build"
+          }
+
+          build_and_install https://github.com/libsdl-org/SDL.git SDL SDL2
+          build_and_install https://github.com/libsdl-org/SDL_image.git SDL_image SDL2
+          build_and_install https://github.com/libsdl-org/SDL_ttf.git SDL_ttf SDL2
+
+      - name: Build OpenDSP
+        run: |
+          git clone --depth 1 https://github.com/Cellenseres/OpenDSP.git "$RUNNER_TEMP/OpenDSP"
+          make -C "$RUNNER_TEMP/OpenDSP/library" install
+
+      - name: Build 3DSX and CIA
+        run: |
+          make -j2
+          make -j2 MAKEROM=/opt/devkitpro/tools/bin/makerom cia
+
+      - name: Upload 3DSX and CIA
+        uses: actions/upload-artifact@v4
+        with:
+          name: th06-3ds-native
+          path: |
+            *.3dsx
+            *.cia
+          if-no-files-found: error
