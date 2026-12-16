@@ -4,11 +4,13 @@
 #include "Supervisor.hpp"
 #include "i18n.hpp"
 
+#include "gb2312_converter.h"
 #include "sjis_converter.h"
 
 #include <SDL2/SDL_ttf.h>
 #include <algorithm>
 #include <cstring>
+#include <string>
 
 static TTF_Font *g_Font;
 
@@ -35,8 +37,7 @@ ZunResult TextHelper::CreateTextBuffer()
 {
     TTF_Init();
 
-    // Primary font is MSゴシック, which is nonfree and has to be taken from a Windows install
-    // Fallback is Noto Sans Regular (JP) which is redistributable
+    // Primary font is MS Gothic; the fallback font supports Simplified Chinese.
     if ((g_Font = TTF_OpenFont(TH_PRIMARY_FONT_FILENAME, 10), g_Font == NULL) &&
         (std::printf("%s\n", TTF_GetError()), g_Font = TTF_OpenFont(TH_FALLBACK_FONT_FILENAME, 10), g_Font == NULL))
     {
@@ -85,8 +86,7 @@ bool TextHelper::InvertAlpha(i32 x, i32 y, i32 spriteWidth, i32 fontHeight)
     return true;
 }
 
-// Text strings in asset files are encoded using Shift_JIS. This allows RenderTextToTexture to handle both UTF-8 and
-// Shift_JIS. This also does not check for overlong encoding, but that shouldn't matter
+// Text strings in asset files may be Shift_JIS or GBK, while translated strings can be UTF-8.
 bool isUTF8Encoded(const char *string)
 {
 #define UTF8_1BYTE_MASK 0x80
@@ -160,6 +160,79 @@ bool isUTF8Encoded(const char *string)
 #undef UTF8_2NDBYTE_PREFIX
 }
 
+// Detect whether a non-UTF-8 string is more likely to be Shift_JIS or GB2312/GBK.
+// Returns 0 for Shift_JIS and 1 for GB2312/GBK. Ambiguous input defaults to Shift_JIS.
+static int DetectSJISOrGB2312(const char *string)
+{
+    int sjisScore = 0;
+    int gbScore = 0;
+    const unsigned char *p = reinterpret_cast<const unsigned char *>(string);
+
+    while (*p != '\0')
+    {
+        if (*p < 0x80)
+        {
+            ++p;
+            continue;
+        }
+
+        if (p[1] == '\0')
+            break;
+
+        const unsigned char b1 = p[0];
+        const unsigned char b2 = p[1];
+        const bool gbValid = (b1 >= 0xA1 && b1 <= 0xF7) && (b2 >= 0xA1 && b2 <= 0xFE);
+        const bool sjisValid = ((b1 >= 0x81 && b1 <= 0x9F) || (b1 >= 0xE0 && b1 <= 0xEF)) &&
+                               ((b2 >= 0x40 && b2 <= 0x7E) || (b2 >= 0x80 && b2 <= 0xFC));
+
+        if (gbValid && !sjisValid)
+            gbScore += 2;
+        else if (sjisValid && !gbValid)
+            sjisScore += 2;
+        else if (gbValid && sjisValid)
+        {
+            if (b2 >= 0x40 && b2 <= 0x7E)
+                ++sjisScore;
+            if (b1 >= 0xA0 && b1 <= 0xDF && b2 >= 0xA1)
+                ++gbScore;
+        }
+
+        p += 2;
+    }
+
+    return gbScore > sjisScore ? 1 : 0;
+}
+
+static std::string ConvertTextToUTF8(const char *string)
+{
+    std::string converted;
+    if (isUTF8Encoded(string))
+        converted = string;
+    else
+    {
+        char *utf8 = DetectSJISOrGB2312(string) ? gb2312_to_utf8(string) : sjis2utf8(string);
+        if (utf8 != nullptr)
+        {
+            converted = utf8;
+            free(utf8);
+        }
+        else
+            converted = string;
+    }
+
+    // The song-name marker avoids embedding a non-UTF-8 music note in i18n.hpp.
+    const std::string marker(1, '\x01');
+    const std::string musicNote("\xE2\x99\xAA");
+    std::string::size_type position = 0;
+    while ((position = converted.find(marker, position)) != std::string::npos)
+    {
+        converted.replace(position, marker.size(), musicNote);
+        position += musicNote.size();
+    }
+
+    return converted;
+}
+
 void SurfaceOverwriteBlend(SDL_Surface *srcSurface, SDL_Surface *dstSurface, u32 x)
 {
     // Source surface is A8R8G8B8
@@ -196,22 +269,11 @@ void TextHelper::RenderTextToTexture(i32 xPos, i32 yPos, i32 spriteWidth, i32 sp
                                      i32 fontWidth, ZunColor textColor, ZunColor shadowColor, const char *string,
                                      TextureData *outTexture)
 {
-    char convertedText[1024];
+    const std::string convertedText = ConvertTextToUTF8(string);
     SDL_Rect finalCopyDst;
     SDL_Rect finalCopySrc;
     SDL_Rect shadowRect;
     SDL_Rect textRect;
-
-    if (!isUTF8Encoded(string))
-    {
-        char *utf8 = sjis2utf8(string);
-        strcpy(convertedText, utf8);
-        free(utf8);
-    }
-    else
-    {
-        strcpy(convertedText, string);
-    }
 
     TTF_SetFontSize(g_Font, fontHeight * 2);
 
@@ -233,7 +295,7 @@ void TextHelper::RenderTextToTexture(i32 xPos, i32 yPos, i32 spriteWidth, i32 sp
         sdlShadowColor.g = (shadowColor >> 8) & 0xFF;
         sdlShadowColor.r = shadowColor & 0xFF;
 
-        shadowText = TTF_RenderUTF8_Blended(g_Font, convertedText, sdlShadowColor);
+        shadowText = TTF_RenderUTF8_Blended(g_Font, convertedText.c_str(), sdlShadowColor);
 
         if (shadowText != NULL)
         {
@@ -255,7 +317,7 @@ void TextHelper::RenderTextToTexture(i32 xPos, i32 yPos, i32 spriteWidth, i32 sp
     sdlTextColor.g = (textColor >> 8) & 0xFF;
     sdlTextColor.r = textColor & 0xFF;
 
-    SDL_Surface *regularText = TTF_RenderUTF8_Blended(g_Font, convertedText, sdlTextColor);
+    SDL_Surface *regularText = TTF_RenderUTF8_Blended(g_Font, convertedText.c_str(), sdlTextColor);
 
     if (regularText != NULL)
     {
